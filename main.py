@@ -13,8 +13,12 @@ from config import (
     HUB_SEARCH_DAYS_AHEAD,
     DEDUP_KEEP_DAYS,
     SENT_DB_FILENAME,
+    RUB_PER_USD,
+    HUB_NEAR_LIMIT_MARGIN_RUB,
     MAIN_DESTINATION_LIMITS,
     HUB_DESTINATION_LIMITS,
+    HUB_MAIN_DESTINATIONS,
+    HUB_CATEGORY_TITLES,
     ALA_TAS_DESTINATION_LIMITS,
     DIRECT_ONLY_DESTINATIONS,
     MAIN_ORIGINS,
@@ -140,6 +144,14 @@ def build_routes():
             if origin == destination:
                 continue
 
+            category = None
+            if SEARCH_MODE == "hubs":
+                category = (
+                    "main"
+                    if destination in HUB_MAIN_DESTINATIONS
+                    else "regional"
+                )
+
             if (
                 SEARCH_MODE == "hubs"
                 and origin in ALA_TAS_ORIGINS
@@ -160,6 +172,7 @@ def build_routes():
                         "month": month,
                         "price_limit": price_limit,
                         "direct_only": direct_only,
+                        "category": category,
                     }
                 )
 
@@ -348,6 +361,15 @@ def format_money(value):
         return str(value)
 
 
+def format_money_rub_usd(value):
+    try:
+        rubles = int(round(float(value)))
+        dollars = int(rubles / RUB_PER_USD + 0.5)
+        return f"{format_money(rubles)} ₽ ({dollars}$)"
+    except Exception:
+        return f"{value} ₽"
+
+
 def get_city_name(code: str, mapping: dict) -> str:
     return mapping.get(code, code)
 
@@ -380,7 +402,8 @@ def load_sent_db():
     if not SENT_DB_PATH.exists():
         return {
             "version": 1,
-            "items": {}
+            "items": {},
+            "near_limit_sent_routes": {},
         }
 
     try:
@@ -390,18 +413,26 @@ def load_sent_db():
         if not isinstance(data, dict):
             return {
                 "version": 1,
-                "items": {}
+                "items": {},
+                "near_limit_sent_routes": {},
             }
 
         if "items" not in data or not isinstance(data["items"], dict):
             data["items"] = {}
+
+        if (
+            "near_limit_sent_routes" not in data
+            or not isinstance(data["near_limit_sent_routes"], dict)
+        ):
+            data["near_limit_sent_routes"] = {}
 
         return data
 
     except Exception:
         return {
             "version": 1,
-            "items": {}
+            "items": {},
+            "near_limit_sent_routes": {},
         }
 
 
@@ -465,6 +496,10 @@ def make_ticket_stable_key(route: dict, ticket: dict):
     ]
 
     return "|".join(key_parts)
+
+
+def make_route_key(route: dict):
+    return f"{route['origin']}|{route['destination']}"
 
 
 def should_skip_ticket(sent_db: dict, ticket_key: str, ticket: dict):
@@ -692,7 +727,7 @@ def is_direct_ticket(ticket: dict) -> bool:
 
 # ====== СООБЩЕНИЕ ======
 
-def build_alert_item(route: dict, ticket: dict):
+def build_alert_item(route: dict, ticket: dict, price_status="within_limit"):
     origin = route["origin"]
     destination = route["destination"]
 
@@ -712,10 +747,26 @@ def build_alert_item(route: dict, ticket: dict):
     flight_number_safe = html.escape(str(flight_number))
     transfers_text = html.escape(format_transfers(ticket, origin, destination))
 
+    if SEARCH_MODE == "hubs":
+        price_line = (
+            f"Цена: <b>{format_money_rub_usd(price)}</b>\n"
+            f"Порог: {format_money_rub_usd(route['price_limit'])}\n"
+        )
+
+        if price_status == "near_limit":
+            difference = int(price) - int(route["price_limit"])
+            price_line = (
+                f"⚠️ Выше порога на {format_money_rub_usd(difference)}, "
+                f"но можно рассмотреть\n"
+                + price_line
+            )
+    else:
+        price_line = f"<b>{format_money(price)} ₽</b>\n"
+
     block = (
         f"<b>{origin_name} → {destination_name}</b>\n"
         f"{origin} → {destination} | {departure_date}\n"
-        f"<b>{format_money(price)} ₽</b>\n"
+        f"{price_line}"
         f"Рейс: {flight_number_safe}\n"
         f"Пересадки: {transfers_text}\n"
         f'<a href="{safe_link}">Открыть билет</a>'
@@ -725,8 +776,49 @@ def build_alert_item(route: dict, ticket: dict):
         "price": price,
         "origin": origin,
         "destination": destination,
+        "category": route.get("category"),
+        "price_status": price_status,
         "block": block,
     }
+
+
+def build_hub_message(alert_items):
+    message_parts = [get_mode_title()]
+    message_parts.append(
+        f"<i>Долларовый эквивалент ориентировочный: 1$ ≈ "
+        f"{format_money(RUB_PER_USD)} ₽.</i>"
+    )
+
+    for category in ["main", "regional"]:
+        category_items = [
+            item for item in alert_items
+            if item.get("category") == category
+        ]
+
+        if not category_items:
+            continue
+
+        category_parts = [f"<b>{HUB_CATEGORY_TITLES[category]}</b>"]
+
+        for price_status, heading in [
+            ("within_limit", "✅ Ниже порога"),
+            ("near_limit", "⚠️ До 500 ₽ выше порога — можно рассмотреть"),
+        ]:
+            status_items = [
+                item for item in category_items
+                if item.get("price_status") == price_status
+            ]
+            status_items.sort(key=lambda item: item["price"])
+
+            if not status_items:
+                continue
+
+            category_parts.append(f"<b>{heading}</b>")
+            category_parts.extend(item["block"] for item in status_items)
+
+        message_parts.append("\n\n".join(category_parts))
+
+    return "\n\n".join(message_parts)
 
 
 # ====== ОСНОВНАЯ ЛОГИКА ======
@@ -737,6 +829,9 @@ def main():
     duplicate_count = 0
     alert_items = []
     pending_sent_records = []
+    near_limit_candidates = {}
+    routes_with_under_limit_tickets = set()
+    pending_near_limit_routes = []
 
     sent_db = None
 
@@ -801,12 +896,22 @@ def main():
         if price is None:
             continue
 
+        try:
+            price = int(price)
+        except (TypeError, ValueError):
+            continue
+
+        cheapest["price"] = price
+
         print(
             f"{origin} → {destination}, {month}: "
             f"найдена цена {price} ₽, порог {price_limit} ₽"
         )
 
         if price <= price_limit:
+            if SEARCH_MODE == "hubs":
+                routes_with_under_limit_tickets.add(make_route_key(route))
+
             if DEDUP_ENABLED:
                 ticket_key = make_ticket_stable_key(route, cheapest)
 
@@ -828,25 +933,99 @@ def main():
                 )
 
             found_count += 1
-            alert_items.append(build_alert_item(route, cheapest))
+            alert_items.append(
+                build_alert_item(route, cheapest, "within_limit")
+            )
+
+        elif (
+            SEARCH_MODE == "hubs"
+            and price <= price_limit + HUB_NEAR_LIMIT_MARGIN_RUB
+        ):
+            route_key = make_route_key(route)
+            previous_candidate = near_limit_candidates.get(route_key)
+
+            if (
+                previous_candidate is None
+                or price < previous_candidate["ticket"].get("price", 10**9)
+            ):
+                near_limit_candidates[route_key] = {
+                    "route": route,
+                    "ticket": cheapest,
+                }
+
+    if SEARCH_MODE == "hubs":
+        near_limit_sent_routes = sent_db.setdefault(
+            "near_limit_sent_routes", {}
+        )
+
+        for route_key, candidate in near_limit_candidates.items():
+            if route_key in routes_with_under_limit_tickets:
+                continue
+
+            if route_key in near_limit_sent_routes:
+                continue
+
+            route = candidate["route"]
+            ticket = candidate["ticket"]
+            ticket_key = make_ticket_stable_key(route, ticket)
+
+            if DEDUP_ENABLED and should_skip_ticket(
+                sent_db, ticket_key, ticket
+            ):
+                duplicate_count += 1
+                continue
+
+            if DEDUP_ENABLED:
+                pending_sent_records.append(
+                    {
+                        "key": ticket_key,
+                        "route": route,
+                        "ticket": ticket,
+                    }
+                )
+
+            pending_near_limit_routes.append(
+                {
+                    "key": route_key,
+                    "route": route,
+                    "ticket": ticket,
+                }
+            )
+            found_count += 1
+            alert_items.append(
+                build_alert_item(route, ticket, "near_limit")
+            )
 
     if alert_items:
         alert_items.sort(key=lambda item: item["price"])
 
-        blocks = []
+        if SEARCH_MODE == "hubs":
+            message = build_hub_message(alert_items)
+        else:
+            blocks = []
 
-        for index, item in enumerate(alert_items, start=1):
-            blocks.append(f"<b>{index})</b> {item['block']}")
+            for index, item in enumerate(alert_items, start=1):
+                blocks.append(f"<b>{index})</b> {item['block']}")
 
-        message = (
-            f"{get_mode_title()}\n\n"
-            + "\n\n--------------------\n\n".join(blocks)
-        )
+            message = (
+                f"{get_mode_title()}\n\n"
+                + "\n\n--------------------\n\n".join(blocks)
+            )
 
         send_long_telegram_message(message)
 
         if DEDUP_ENABLED:
             mark_tickets_as_sent(sent_db, pending_sent_records)
+
+            near_limit_sent_routes = sent_db.setdefault(
+                "near_limit_sent_routes", {}
+            )
+            for record in pending_near_limit_routes:
+                near_limit_sent_routes[record["key"]] = {
+                    "last_sent": now_iso(),
+                    "best_price": record["ticket"].get("price"),
+                }
+
             save_sent_db(sent_db)
 
         print(f"Отправлено новых находок: {found_count}")
@@ -860,7 +1039,7 @@ def main():
             f"Проверка завершена. "
             f"Режим: {SEARCH_MODE}. "
             f"Проверено маршрутов: {checked_count}. "
-            f"Новых билетов ниже лимитов нет. "
+            f"Новых подходящих билетов нет. "
             f"Дублей пропущено: {duplicate_count}."
         )
 

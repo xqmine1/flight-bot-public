@@ -7,6 +7,11 @@ MAX_TELEGRAM_MESSAGE_LENGTH = 3800
 SEARCH_DAYS_AHEAD = 180
 HUB_SEARCH_DAYS_AHEAD = 60  # примерно два месяца
 
+# Доллары показываются как примерный эквивалент из расчёта 80 ₽ за $1.
+# Пороговые значения и поиск билетов остаются в рублях.
+RUB_PER_USD = 80.0
+HUB_NEAR_LIMIT_MARGIN_RUB = 500
+
 
 # ====== АНТИДУБЛЬ ======
 
@@ -42,25 +47,33 @@ MAIN_DESTINATION_LIMITS = {
     },
 }
 
-HUB_COMMON_DESTINATION_LIMITS = {
-    "SGN": 25000,  # Хошимин, можно с пересадками
-    "SCO": 6000,   # Актау, только прямой
+HUB_DESTINATION_LIMITS = {
+    "TAS": {
+        "IST": 8000,   # Стамбул
+        "DXB": 8000,   # Дубай
+        "AUH": 7000,   # Абу-Даби
+        "ICN": 14000,  # Сеул
+        "DEL": 10000,  # Дели
+        "GYD": 7000,   # Баку
+        "BKK": 12000,  # Бангкок
+        "KUL": 17000,  # Куала-Лумпур
+    },
+    "ALA": {
+        "IST": 6000,   # Стамбул
+        "DXB": 11000,  # Дубай
+        "AUH": 11000,  # Абу-Даби
+        "ICN": 14000,  # Сеул; тот же порог, что для Ташкента
+        "DEL": 12000,  # Дели
+        "GYD": 6000,   # Баку
+        "BKK": 14000,  # Бангкок
+        "KUL": 20000,  # Куала-Лумпур
+    },
 }
 
-HUB_DESTINATION_LIMITS = {
-    "ALA": {
-        **HUB_COMMON_DESTINATION_LIMITS,
-        "HAN": 15000,  # Ханой, можно с пересадками
-        "IST": 8000,  # Стамбул
-    },
-    "TAS": {
-        **HUB_COMMON_DESTINATION_LIMITS,
-        "HAN": 18000,  # Ханой, можно с пересадками
-        "SGN": 18000,  # Хошимин, можно с пересадками
-        "DXB": 8000,  # Дубай
-        "AUH": 8000,  # Абу-Даби
-        "IST": 8000,  # Стамбул
-    },
+HUB_MAIN_DESTINATIONS = {"IST", "DXB", "DOH", "AUH"}
+HUB_CATEGORY_TITLES = {
+    "main": "🧭 Основные хабы",
+    "regional": "🌏 Региональные хабы",
 }
 
 DIRECT_ONLY_DESTINATIONS = {
@@ -119,6 +132,9 @@ DESTINATION_NAMES = {
     "DXB": "Дубай",
     "AUH": "Абу-Даби",
     "IST": "Стамбул",
+    "ICN": "Сеул",
+    "DEL": "Дели",
+    "GYD": "Баку",
 }
 
 AIRPORT_CITY_NAMES = {
@@ -135,6 +151,8 @@ AIRPORT_CITY_NAMES = {
     "GYD": "Баку",
     "EVN": "Ереване",
     "TBS": "Тбилиси",
+    "ICN": "Сеуле",
+    "DEL": "Дели",
 
     # Китай
     "PEK": "Пекине",
