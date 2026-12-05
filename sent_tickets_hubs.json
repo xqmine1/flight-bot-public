@@ -602,6 +602,20 @@
       "transfers": 0,
       "flight_number": "205",
       "direct_only": true
+    },
+    "ala_tas|TAS|ALA|2026-12-11T05:40:00+05:00||205|direct|https://www.aviasales.ru/search/TAS1112ALA1": {
+      "first_seen": "2026-12-05T03:02:20.020041+00:00",
+      "last_sent": "2026-12-05T03:02:20.020055+00:00",
+      "mode": "ala_tas",
+      "origin": "TAS",
+      "destination": "ALA",
+      "month": "2026-12",
+      "best_price": 4976,
+      "last_price": 4976,
+      "departure_at": "2026-12-11T05:40:00+05:00",
+      "transfers": 0,
+      "flight_number": "205",
+      "direct_only": true
     }
   },
   "near_limit_sent_routes": {}
