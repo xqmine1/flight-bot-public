@@ -6,6 +6,7 @@ MAX_TELEGRAM_MESSAGE_LENGTH = 3800
 # Бот ищет билеты с сегодняшнего дня на N дней вперёд.
 SEARCH_DAYS_AHEAD = 180
 HUB_SEARCH_DAYS_AHEAD = 60  # примерно два месяца
+EUROPE_ALA_SEARCH_DAYS_AHEAD = 90  # три месяца
 
 # Пороговые значения и поиск билетов заданы в рублях.
 HUB_NEAR_LIMIT_MARGIN_RUB = 500
@@ -50,6 +51,7 @@ HUB_DESTINATION_LIMITS = {
         "IST": 8000,   # Стамбул
         "DXB": 8000,   # Дубай
         "AUH": 7000,   # Абу-Даби
+        "EVN": 8000,   # Ереван, только прямые рейсы
         "ICN": 14000,  # Сеул
         "DEL": 10000,  # Дели
         "GYD": 7000,   # Баку
@@ -60,6 +62,7 @@ HUB_DESTINATION_LIMITS = {
         "IST": 6000,   # Стамбул
         "DXB": 11000,  # Дубай
         "AUH": 11000,  # Абу-Даби
+        "EVN": 9000,   # Ереван, только прямые рейсы
         "DEL": 12000,  # Дели
         "GYD": 6000,   # Баку
         "BKK": 14000,  # Бангкок
@@ -67,7 +70,7 @@ HUB_DESTINATION_LIMITS = {
     },
 }
 
-HUB_MAIN_DESTINATIONS = {"IST", "DXB", "DOH", "AUH"}
+HUB_MAIN_DESTINATIONS = {"IST", "DXB", "DOH", "AUH", "EVN"}
 HUB_CATEGORY_TITLES = {
     "main": "🧭 Основные хабы",
     "regional": "🌏 Региональные хабы",
@@ -78,6 +81,7 @@ DIRECT_ONLY_DESTINATIONS = {
     "NQZ",  # Астана
     "ALA",  # Алматы
     "TAS",  # Ташкент
+    "EVN",  # Ереван
 }
 
 
@@ -149,6 +153,7 @@ DESTINATION_NAMES = {
     "ICN": "Сеул",
     "DEL": "Дели",
     "GYD": "Баку",
+    "EVN": "Ереван",
     # Европа
     "PRG": "Прага",
     "FCO": "Рим",
