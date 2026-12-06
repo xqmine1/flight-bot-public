@@ -15,6 +15,7 @@ on:
           - main
           - hubs
           - ala_tas
+          - europe_ala
           - test
 
 permissions:
@@ -27,7 +28,7 @@ concurrency:
 jobs:
   check-flights:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
 
     steps:
       - name: Checkout repository
@@ -55,7 +56,7 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "$SEARCH_MODE" = "test" ]; then
             python test_telegram_delivery.py
           elif [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
-            for mode in hubs ala_tas; do
+            for mode in hubs ala_tas europe_ala; do
               echo "Запускаю режим: $mode"
               SEARCH_MODE="$mode" python main.py
             done
@@ -63,16 +64,16 @@ jobs:
             python main.py
           fi
 
-      - name: Commit hubs dedup database
+      - name: Commit ticket dedup database
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
           if [ -n "$(git status --porcelain sent_tickets_hubs.json)" ]; then
             git add sent_tickets_hubs.json
-            git commit -m "Update hubs dedup database"
+            git commit -m "Update ticket dedup database"
             git pull --rebase origin main
             git push
           else
-            echo "No hubs dedup changes"
+            echo "No ticket dedup changes"
           fi

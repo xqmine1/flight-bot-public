@@ -13,10 +13,10 @@ from config import (
     HUB_SEARCH_DAYS_AHEAD,
     DEDUP_KEEP_DAYS,
     SENT_DB_FILENAME,
-    RUB_PER_USD,
     HUB_NEAR_LIMIT_MARGIN_RUB,
     MAIN_DESTINATION_LIMITS,
     HUB_DESTINATION_LIMITS,
+    EUROPE_ALA_DESTINATION_LIMITS,
     HUB_MAIN_DESTINATIONS,
     HUB_CATEGORY_TITLES,
     ALA_TAS_DESTINATION_LIMITS,
@@ -24,6 +24,7 @@ from config import (
     MAIN_ORIGINS,
     HUB_ORIGINS,
     ALA_TAS_ORIGINS,
+    EUROPE_ALA_ORIGINS,
     ORIGIN_NAMES,
     DESTINATION_NAMES,
     AIRPORT_CITY_NAMES,
@@ -61,10 +62,11 @@ if not TRAVELPAYOUTS_TOKEN:
 # main — основные направления
 # hubs — хабы
 # ala_tas — перелёты Алматы ↔ Ташкент
+# europe_ala — европейские направления из Алматы
 SEARCH_MODE = (os.getenv("SEARCH_MODE") or "main").lower().strip()
 
 # Антидубль включён для всех режимов.
-DEDUP_ENABLED = SEARCH_MODE in ["main", "hubs", "ala_tas"]
+DEDUP_ENABLED = SEARCH_MODE in ["main", "hubs", "ala_tas", "europe_ala"]
 
 SENT_DB_PATH = Path(SENT_DB_FILENAME)
 
@@ -111,6 +113,9 @@ def get_active_origins():
     if SEARCH_MODE == "ala_tas":
         return ALA_TAS_ORIGINS
 
+    if SEARCH_MODE == "europe_ala":
+        return EUROPE_ALA_ORIGINS
+
     raise ValueError(f"Неизвестный режим поиска: {SEARCH_MODE}")
 
 
@@ -124,6 +129,9 @@ def get_active_destination_limits():
     if SEARCH_MODE == "ala_tas":
         return ALA_TAS_DESTINATION_LIMITS
 
+    if SEARCH_MODE == "europe_ala":
+        return EUROPE_ALA_DESTINATION_LIMITS
+
     raise ValueError(f"Неизвестный режим поиска: {SEARCH_MODE}")
 
 
@@ -136,6 +144,9 @@ def get_mode_title():
 
     if SEARCH_MODE == "ala_tas":
         return "✈️ <b>Дешёвые билеты Алматы ↔ Ташкент найдены</b>"
+
+    if SEARCH_MODE == "europe_ala":
+        return "🌍 <b>Европейские билеты из Алматы найдены</b>"
 
     return "✈️ <b>Дешёвые билеты найдены</b>"
 
@@ -229,11 +240,17 @@ def send_long_telegram_message(text: str):
         send_telegram_message(text)
         return
 
+    lines = text.split("\n")
+    repeated_header = "\n".join(lines[:2])
+    body_lines = lines[2:]
+    body_limit = (
+        MAX_TELEGRAM_MESSAGE_LENGTH - len(repeated_header) - 40
+    )
     parts = []
     current_part = ""
 
-    for line in text.split("\n"):
-        if len(current_part) + len(line) + 1 > MAX_TELEGRAM_MESSAGE_LENGTH:
+    for line in body_lines:
+        if len(current_part) + len(line) + 1 > body_limit:
             if current_part:
                 parts.append(current_part)
             current_part = line
@@ -246,7 +263,9 @@ def send_long_telegram_message(text: str):
     total_parts = len(parts)
 
     for index, part in enumerate(parts, start=1):
-        send_telegram_message(f"{part}\n\nЧасть {index}/{total_parts}")
+        send_telegram_message(
+            f"{repeated_header}\n\n{part}\n\nЧасть {index}/{total_parts}"
+        )
 
 
 def send_error_message(error: Exception):
@@ -384,11 +403,100 @@ def format_money(value):
         return str(value)
 
 
-def format_money_rub_usd(value):
+ALFABANK_CURRENCY_URL = "https://alfabank.ru/currency/"
+ALFABANK_CASH_RATE_API_URL = (
+    "https://alfabank.ru/ext-json/0.2/exchange/cash/"
+)
+EKATERINBURG_TZ = timezone(timedelta(hours=5))
+
+
+def fetch_alfa_cash_usd_buy_rate():
+    checked_at = datetime.now(EKATERINBURG_TZ)
+
+    try:
+        response = requests.get(
+            ALFABANK_CASH_RATE_API_URL,
+            params={"offset": 0, "limit": 20, "mode": "rest"},
+            headers={"Accept": "application/json"},
+            timeout=15,
+        )
+        response.raise_for_status()
+        checked_at = datetime.now(EKATERINBURG_TZ)
+
+        payload = response.json()
+        response_data = payload.get("response", payload)
+        rate_data = response_data.get("data", response_data)
+        usd_rows = rate_data.get("usd", [])
+
+        if not isinstance(usd_rows, list):
+            raise ValueError("Неожиданный формат курса USD")
+
+        buy_rows = [
+            row for row in usd_rows
+            if isinstance(row, dict)
+            and str(row.get("type", "")).lower() == "buy"
+        ]
+
+        if not buy_rows:
+            raise ValueError("В ответе нет наличного курса покупки USD")
+
+        def row_date_key(row):
+            raw_date = str(row.get("date", ""))
+            try:
+                return datetime.fromisoformat(
+                    raw_date.replace("Z", "+00:00")
+                ).timestamp()
+            except (TypeError, ValueError, OverflowError):
+                for date_format in ("%Y%m%d", "%d.%m.%Y", "%Y-%m-%d"):
+                    try:
+                        return datetime.strptime(
+                            raw_date, date_format
+                        ).timestamp()
+                    except ValueError:
+                        continue
+            return 0
+
+        latest_row = max(buy_rows, key=row_date_key)
+        raw_rate = str(latest_row.get("value", "")).replace(",", ".")
+        rate = float(raw_rate)
+        if rate <= 0:
+            raise ValueError("Получен некорректный курс USD")
+
+        return {"rate": rate, "checked_at": checked_at}
+    except Exception as error:
+        # Не используем сохранённое значение, чтобы не показывать устаревший курс.
+        print(
+            "Не удалось обновить наличный курс Альфа-Банка "
+            f"({type(error).__name__}); цены будут показаны в рублях"
+        )
+        return {"rate": None, "checked_at": checked_at}
+
+
+def format_exchange_rate_line(exchange_rate_info):
+    rate = exchange_rate_info.get("rate") if exchange_rate_info else None
+
+    if rate is None:
+        return (
+            "<i>Курс наличных Альфа-Банка сейчас недоступен; "
+            "цены показаны только в рублях.</i>"
+        )
+
+    checked_at = exchange_rate_info["checked_at"].strftime("%d.%m.%Y %H:%M")
+    rate_text = f"{rate:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+    return (
+        f'<i>Альфа-Банк, наличные, «Купить» USD: 1$ = {rate_text} ₽ '
+        f'(проверено {checked_at} ЕКБ) · '
+        f'<a href="{ALFABANK_CURRENCY_URL}">курс</a></i>'
+    )
+
+
+def format_money_rub_usd(value, rub_per_usd=None):
     try:
         rubles = int(round(float(value)))
-        dollars = int(rubles / RUB_PER_USD + 0.5)
-        return f"{format_money(rubles)} ₽ ({dollars}$)"
+        if rub_per_usd:
+            dollars = int(rubles / rub_per_usd + 0.5)
+            return f"{format_money(rubles)} ₽ ({dollars}$)"
+        return f"{format_money(rubles)} ₽"
     except Exception:
         return f"{value} ₽"
 
@@ -750,7 +858,12 @@ def is_direct_ticket(ticket: dict) -> bool:
 
 # ====== СООБЩЕНИЕ ======
 
-def build_alert_item(route: dict, ticket: dict, price_status="within_limit"):
+def build_alert_item(
+    route: dict,
+    ticket: dict,
+    price_status="within_limit",
+    rub_per_usd=None,
+):
     origin = route["origin"]
     destination = route["destination"]
 
@@ -772,23 +885,27 @@ def build_alert_item(route: dict, ticket: dict, price_status="within_limit"):
 
     if SEARCH_MODE == "hubs":
         price_line = (
-            f"Цена: <b>{format_money_rub_usd(price)}</b>\n"
-            f"Порог: {format_money_rub_usd(route['price_limit'])}\n"
+            f"Цена: <b>{format_money_rub_usd(price, rub_per_usd)}</b>\n"
+            f"Порог: <b>{format_money_rub_usd(route['price_limit'], rub_per_usd)}</b>\n"
         )
 
         if price_status == "near_limit":
             difference = int(price) - int(route["price_limit"])
             price_line = (
-                f"⚠️ Выше порога на {format_money_rub_usd(difference)}, "
+                f"⚠️ Выше порога на "
+                f"{format_money_rub_usd(difference, rub_per_usd)}, "
                 f"но можно рассмотреть\n"
                 + price_line
             )
     else:
-        price_line = f"<b>{format_money(price)} ₽</b>\n"
+        price_line = (
+            f"<b>{format_money_rub_usd(price, rub_per_usd)}</b>\n"
+        )
 
     block = (
         f"<b>{origin_name} → {destination_name}</b>\n"
-        f"{origin} → {destination} | {departure_date}\n"
+        f"{origin} → {destination}\n"
+        f"Дата вылета: {departure_date}\n"
         f"{price_line}"
         f"Рейс: {flight_number_safe}\n"
         f"Пересадки: {transfers_text}\n"
@@ -802,15 +919,14 @@ def build_alert_item(route: dict, ticket: dict, price_status="within_limit"):
         "category": route.get("category"),
         "price_status": price_status,
         "block": block,
+        "_route": route,
+        "_ticket": ticket,
     }
 
 
-def build_hub_message(alert_items):
+def build_hub_message(alert_items, exchange_rate_info):
     message_parts = [get_mode_title()]
-    message_parts.append(
-        f"<i>Долларовый эквивалент ориентировочный: 1$ ≈ "
-        f"{format_money(RUB_PER_USD)} ₽.</i>"
-    )
+    message_parts.append(format_exchange_rate_line(exchange_rate_info))
 
     for category in ["main", "regional"]:
         category_items = [
@@ -1020,10 +1136,23 @@ def main():
             )
 
     if alert_items:
+        # Обновляем курс непосредственно перед подготовкой уведомления.
+        # При ошибке запроса останутся рублёвые цены без старого USD-эквивалента.
+        exchange_rate_info = fetch_alfa_cash_usd_buy_rate()
+        rub_per_usd = exchange_rate_info["rate"]
+        alert_items = [
+            build_alert_item(
+                item["_route"],
+                item["_ticket"],
+                item["price_status"],
+                rub_per_usd,
+            )
+            for item in alert_items
+        ]
         alert_items.sort(key=lambda item: item["price"])
 
         if SEARCH_MODE == "hubs":
-            message = build_hub_message(alert_items)
+            message = build_hub_message(alert_items, exchange_rate_info)
         else:
             blocks = []
 
@@ -1031,7 +1160,8 @@ def main():
                 blocks.append(f"<b>{index})</b> {item['block']}")
 
             message = (
-                f"{get_mode_title()}\n\n"
+                f"{get_mode_title()}\n"
+                f"{format_exchange_rate_line(exchange_rate_info)}\n\n"
                 + "\n\n--------------------\n\n".join(blocks)
             )
 
