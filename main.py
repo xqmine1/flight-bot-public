@@ -35,12 +35,20 @@ print("RUNNING GITHUB ACTIONS FLIGHT BOT")
 
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN")
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID")
+TELEGRAM_CHAT_ID_2 = os.getenv("TELEGRAM_CHAT_ID_2")
+TELEGRAM_CHAT_IDS = list(
+    dict.fromkeys(
+        chat_id.strip()
+        for chat_id in (TELEGRAM_CHAT_ID, TELEGRAM_CHAT_ID_2)
+        if chat_id and chat_id.strip()
+    )
+)
 TRAVELPAYOUTS_TOKEN = os.getenv("TRAVELPAYOUTS_TOKEN")
 
 if not TELEGRAM_TOKEN:
     raise ValueError("Не найден TELEGRAM_TOKEN в GitHub Secrets")
 
-if not TELEGRAM_CHAT_ID:
+if not TELEGRAM_CHAT_IDS:
     raise ValueError("Не найден TELEGRAM_CHAT_ID в GitHub Secrets")
 
 if not TRAVELPAYOUTS_TOKEN:
@@ -183,22 +191,37 @@ def build_routes():
 
 def send_telegram_message(text: str):
     url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
+    delivered = 0
+    failed = 0
 
-    response = requests.post(
-        url,
-        data={
-            "chat_id": TELEGRAM_CHAT_ID,
-            "text": text,
-            "parse_mode": "HTML",
-            "disable_web_page_preview": True,
-        },
-        timeout=30,
-    )
+    for chat_id in TELEGRAM_CHAT_IDS:
+        try:
+            response = requests.post(
+                url,
+                data={
+                    "chat_id": chat_id,
+                    "text": text,
+                    "parse_mode": "HTML",
+                    "disable_web_page_preview": True,
+                },
+                timeout=30,
+            )
+            data = response.json()
 
-    data = response.json()
+            if not data.get("ok"):
+                raise RuntimeError("Telegram API вернул ошибку")
 
-    if not data.get("ok"):
-        raise RuntimeError(f"Ошибка отправки в Telegram: {data}")
+            delivered += 1
+        except Exception as error:
+            failed += 1
+            # Не выводим текст исключения: URL Telegram API содержит токен бота.
+            print(f"Не удалось отправить сообщение одному получателю Telegram ({type(error).__name__})")
+
+    if delivered == 0:
+        raise RuntimeError("Не удалось доставить сообщение ни одному получателю Telegram")
+
+    if failed:
+        print(f"Telegram: доставлено получателям {delivered}, ошибок доставки {failed}")
 
 
 def send_long_telegram_message(text: str):
