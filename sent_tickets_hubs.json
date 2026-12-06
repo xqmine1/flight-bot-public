@@ -17,13 +17,13 @@
     },
     "main|ALA|HKT|2027-02-27T19:00:00+06:00|1|601|any|https://www.aviasales.ru/search/ALA2702HKT1": {
       "first_seen": "2026-11-21T13:21:28.656467+00:00",
-      "last_sent": "2026-11-21T13:21:28.656469+00:00",
+      "last_sent": "2026-12-06T17:38:09.867200+00:00",
       "mode": "main",
       "origin": "ALA",
       "destination": "HKT",
       "month": "2027-02",
-      "best_price": 17705,
-      "last_price": 17705,
+      "best_price": 17198,
+      "last_price": 17198,
       "departure_at": "2027-02-27T19:00:00+06:00",
       "transfers": 1,
       "flight_number": "601",
@@ -630,12 +630,58 @@
       "transfers": 0,
       "flight_number": "549",
       "direct_only": false
+    },
+    "main|ALA|HKT|2027-03-16T19:00:00+06:00|1|601|any|https://www.aviasales.ru/search/ALA1603HKT1": {
+      "first_seen": "2026-12-06T17:38:09.867206+00:00",
+      "last_sent": "2026-12-06T17:38:09.867208+00:00",
+      "mode": "main",
+      "origin": "ALA",
+      "destination": "HKT",
+      "month": "2027-03",
+      "best_price": 17198,
+      "last_price": 17198,
+      "departure_at": "2027-03-16T19:00:00+06:00",
+      "transfers": 1,
+      "flight_number": "601",
+      "direct_only": false
+    },
+    "main|ALA|HKT|2027-04-03T19:00:00+06:00|1|601|any|https://www.aviasales.ru/search/ALA0304HKT1": {
+      "first_seen": "2026-12-06T17:38:09.867211+00:00",
+      "last_sent": "2026-12-06T17:38:09.867212+00:00",
+      "mode": "main",
+      "origin": "ALA",
+      "destination": "HKT",
+      "month": "2027-04",
+      "best_price": 17529,
+      "last_price": 17529,
+      "departure_at": "2027-04-03T19:00:00+06:00",
+      "transfers": 1,
+      "flight_number": "601",
+      "direct_only": false
+    },
+    "hubs|ALA|EVN|2027-01-22T21:40:00+06:00||3788|direct|https://www.aviasales.ru/search/ALA2201EVN1": {
+      "first_seen": "2026-12-06T17:38:38.190018+00:00",
+      "last_sent": "2026-12-06T17:38:38.190026+00:00",
+      "mode": "hubs",
+      "origin": "ALA",
+      "destination": "EVN",
+      "month": "2027-01",
+      "best_price": 9067,
+      "last_price": 9067,
+      "departure_at": "2027-01-22T21:40:00+06:00",
+      "transfers": 0,
+      "flight_number": "3788",
+      "direct_only": true
     }
   },
   "near_limit_sent_routes": {
     "TAS|ICN": {
       "last_sent": "2026-12-06T01:19:35.195214+00:00",
       "best_price": 14233
+    },
+    "ALA|EVN": {
+      "last_sent": "2026-12-06T17:38:38.190032+00:00",
+      "best_price": 9067
     }
   }
 }
