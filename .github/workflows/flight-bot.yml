@@ -15,6 +15,7 @@ on:
           - main
           - hubs
           - ala_tas
+          - test
 
 permissions:
   contents: write
@@ -51,7 +52,9 @@ jobs:
           TELEGRAM_CHAT_ID_2: ${{ secrets.TELEGRAM_CHAT_ID_2 }}
           TRAVELPAYOUTS_TOKEN: ${{ secrets.TRAVELPAYOUTS_TOKEN }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "$SEARCH_MODE" = "test" ]; then
+            python test_telegram_delivery.py
+          elif [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
             for mode in hubs ala_tas; do
               echo "Запускаю режим: $mode"
               SEARCH_MODE="$mode" python main.py
