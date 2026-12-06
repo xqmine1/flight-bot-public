@@ -6,7 +6,7 @@ MAX_TELEGRAM_MESSAGE_LENGTH = 3800
 # Бот ищет билеты с сегодняшнего дня на N дней вперёд.
 SEARCH_DAYS_AHEAD = 120
 HUB_SEARCH_DAYS_AHEAD = 60  # примерно два месяца
-ALA_TAS_SEARCH_DAYS_AHEAD = 180
+ALA_TAS_SEARCH_DAYS_AHEAD = 60
 EUROPE_ALA_SEARCH_DAYS_AHEAD = 90  # три месяца
 
 # Пороговые значения и поиск билетов заданы в рублях.

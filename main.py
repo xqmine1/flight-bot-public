@@ -5,6 +5,7 @@ import time
 import requests
 from pathlib import Path
 from datetime import datetime, timezone, timedelta, date
+from xml.etree import ElementTree
 
 from config import (
     CURRENCY,
@@ -416,73 +417,119 @@ def format_money(value):
         return str(value)
 
 
-ALFABANK_CURRENCY_URL = "https://alfabank.ru/currency/"
-ALFABANK_CASH_RATE_API_URL = (
-    "https://alfabank.ru/ext-json/0.2/exchange/cash/"
+MOEX_USD_RUB_API_URL = (
+    "https://iss.moex.com/iss/engines/currency/markets/selt/securities.json"
 )
+CBR_USD_RUB_URL = "https://www.cbr.ru/scripts/XML_daily.asp"
 EKATERINBURG_TZ = timezone(timedelta(hours=5))
+USD_RATE_ADJUSTMENT_RUB = 2.0  # Внутренняя поправка для расчёта отображаемой цены.
 
 
-def fetch_alfa_cash_usd_buy_rate():
-    checked_at = datetime.now(EKATERINBURG_TZ)
+def parse_positive_rate(value):
+    try:
+        rate = float(str(value).replace(",", "."))
+    except (TypeError, ValueError):
+        return None
+
+    if rate <= 0 or rate == float("inf") or rate != rate:
+        return None
+    return rate
+
+
+def fetch_moex_usd_rub_rate():
+    response = requests.get(
+        MOEX_USD_RUB_API_URL,
+        params={
+            "iss.meta": "off",
+            "iss.only": "marketdata",
+            "securities": "USDRUB_TOM,USDRUB_SPT,USDRUB_TOD",
+        },
+        headers={"Accept": "application/json"},
+        timeout=15,
+    )
+    response.raise_for_status()
+
+    market_data = response.json().get("marketdata", {})
+    columns = market_data.get("columns", [])
+    rows = market_data.get("data", [])
+    records = [dict(zip(columns, row)) for row in rows]
+    security_priority = {
+        "USDRUB_TOM": 0,
+        "USDRUB_SPT": 1,
+        "USDRUB_TOD": 2,
+    }
+    records.sort(
+        key=lambda record: security_priority.get(record.get("SECID"), 99)
+    )
+
+    for record in records:
+        for field in ("LAST", "MARKETPRICE", "SETTLEPRICE"):
+            rate = parse_positive_rate(record.get(field))
+            if rate is not None:
+                return rate, record.get("LASTTRADEDATE") or record.get("TRADINGDATE")
+
+        bid = parse_positive_rate(record.get("BID"))
+        offer = parse_positive_rate(record.get("OFFER"))
+        if bid is not None and offer is not None:
+            return (
+                (bid + offer) / 2,
+                record.get("TRADINGDATE") or record.get("LASTTRADEDATE"),
+            )
+
+        previous_rate = parse_positive_rate(record.get("PREVPRICE"))
+        if previous_rate is not None:
+            return previous_rate, record.get("PREVTRADEDATE")
+
+    raise ValueError("В ответе MOEX нет доступной котировки USD/RUB")
+
+
+def fetch_cbr_usd_rub_rate():
+    response = requests.get(CBR_USD_RUB_URL, timeout=15)
+    response.raise_for_status()
+
+    root = ElementTree.fromstring(response.content)
+    usd = root.find(".//Valute[@ID='R01235']")
+    if usd is None:
+        raise ValueError("В ответе Банка России нет строки USD")
+
+    nominal = parse_positive_rate(usd.findtext("Nominal"))
+    quote = parse_positive_rate(usd.findtext("Value"))
+    if nominal is None or quote is None:
+        raise ValueError("В ответе Банка России некорректная котировка USD")
+
+    return quote / nominal, root.attrib.get("Date")
+
+
+def make_usd_rub_rate_info(market_rate, source, source_date=None):
+    return {
+        "rate": market_rate + USD_RATE_ADJUSTMENT_RUB,
+        "checked_at": datetime.now(EKATERINBURG_TZ),
+        "source": source,
+        "source_date": source_date,
+    }
+
+
+def fetch_usd_rub_rate():
+    try:
+        rate, quote_date = fetch_moex_usd_rub_rate()
+        print("Курс USD/RUB обновлён по котировке MOEX")
+        return make_usd_rub_rate_info(rate, "MOEX", quote_date)
+    except Exception as error:
+        print(f"Котировка MOEX недоступна ({type(error).__name__})")
 
     try:
-        response = requests.get(
-            ALFABANK_CASH_RATE_API_URL,
-            params={"offset": 0, "limit": 20, "mode": "rest"},
-            headers={"Accept": "application/json"},
-            timeout=15,
-        )
-        response.raise_for_status()
-        checked_at = datetime.now(EKATERINBURG_TZ)
-
-        payload = response.json()
-        response_data = payload.get("response", payload)
-        rate_data = response_data.get("data", response_data)
-        usd_rows = rate_data.get("usd", [])
-
-        if not isinstance(usd_rows, list):
-            raise ValueError("Неожиданный формат курса USD")
-
-        buy_rows = [
-            row for row in usd_rows
-            if isinstance(row, dict)
-            and str(row.get("type", "")).lower() == "buy"
-        ]
-
-        if not buy_rows:
-            raise ValueError("В ответе нет наличного курса покупки USD")
-
-        def row_date_key(row):
-            raw_date = str(row.get("date", ""))
-            try:
-                return datetime.fromisoformat(
-                    raw_date.replace("Z", "+00:00")
-                ).timestamp()
-            except (TypeError, ValueError, OverflowError):
-                for date_format in ("%Y%m%d", "%d.%m.%Y", "%Y-%m-%d"):
-                    try:
-                        return datetime.strptime(
-                            raw_date, date_format
-                        ).timestamp()
-                    except ValueError:
-                        continue
-            return 0
-
-        latest_row = max(buy_rows, key=row_date_key)
-        raw_rate = str(latest_row.get("value", "")).replace(",", ".")
-        rate = float(raw_rate)
-        if rate <= 0:
-            raise ValueError("Получен некорректный курс USD")
-
-        return {"rate": rate, "checked_at": checked_at}
+        rate, source_date = fetch_cbr_usd_rub_rate()
+        print("Курс USD/RUB обновлён по последней публикации Банка России")
+        return make_usd_rub_rate_info(rate, "ЦБ РФ", source_date)
     except Exception as error:
-        # Не используем сохранённое значение, чтобы не показывать устаревший курс.
-        print(
-            "Не удалось обновить наличный курс Альфа-Банка "
-            f"({type(error).__name__}); цены будут показаны в рублях"
-        )
-        return {"rate": None, "checked_at": checked_at}
+        print(f"Котировка Банка России недоступна ({type(error).__name__})")
+
+    return {
+        "rate": None,
+        "checked_at": datetime.now(EKATERINBURG_TZ),
+        "source": None,
+        "source_date": None,
+    }
 
 
 def format_exchange_rate_line(exchange_rate_info):
@@ -490,16 +537,19 @@ def format_exchange_rate_line(exchange_rate_info):
 
     if rate is None:
         return (
-            "<i>Курс наличных Альфа-Банка сейчас недоступен; "
-            "цены показаны только в рублях.</i>"
+            "<i>Курс USD/RUB недоступен; уведомление с билетами не отправлено.</i>"
         )
 
     checked_at = exchange_rate_info["checked_at"].strftime("%d.%m.%Y %H:%M")
     rate_text = f"{rate:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+    source = html.escape(exchange_rate_info.get("source") or "")
+    source_date = exchange_rate_info.get("source_date")
+    source_date_text = (
+        f" · курс от {html.escape(str(source_date))}" if source_date else ""
+    )
     return (
-        f'<i>Альфа-Банк, наличные, «Купить» USD: 1$ = {rate_text} ₽ '
-        f'(проверено {checked_at} ЕКБ) · '
-        f'<a href="{ALFABANK_CURRENCY_URL}">курс</a></i>'
+        f"<i>Курс USD/RUB: 1$ = {rate_text} ₽ · {source}"
+        f"{source_date_text} · проверено {checked_at} ЕКБ</i>"
     )
 
 
@@ -1197,7 +1247,11 @@ def run_showcase():
             f"сообщение не отправлено ({details})."
         )
 
-    exchange_rate_info = fetch_alfa_cash_usd_buy_rate()
+    exchange_rate_info = fetch_usd_rub_rate()
+    if exchange_rate_info["rate"] is None:
+        raise RuntimeError(
+            "Не удалось получить курс USD/RUB; демо с билетами не отправлено."
+        )
     message = build_showcase_message(selected_by_mode, exchange_rate_info)
     send_long_telegram_message(message)
     print("Демонстрационное сообщение отправлено: 12 билетов, 3 на каждый режим.")
@@ -1384,8 +1438,12 @@ def main():
 
     if alert_items:
         # Обновляем курс непосредственно перед подготовкой уведомления.
-        # При ошибке запроса останутся рублёвые цены без старого USD-эквивалента.
-        exchange_rate_info = fetch_alfa_cash_usd_buy_rate()
+        # Если свежую котировку получить нельзя, не отправляем билеты без USD-цен.
+        exchange_rate_info = fetch_usd_rub_rate()
+        if exchange_rate_info["rate"] is None:
+            raise RuntimeError(
+                "Не удалось получить курс USD/RUB; уведомление с билетами не отправлено."
+            )
         rub_per_usd = exchange_rate_info["rate"]
         alert_items = [
             build_alert_item(
