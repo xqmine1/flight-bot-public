@@ -11,6 +11,7 @@ from config import (
     MAX_TELEGRAM_MESSAGE_LENGTH,
     SEARCH_DAYS_AHEAD,
     HUB_SEARCH_DAYS_AHEAD,
+    ALA_TAS_SEARCH_DAYS_AHEAD,
     EUROPE_ALA_SEARCH_DAYS_AHEAD,
     DEDUP_KEEP_DAYS,
     SENT_DB_FILENAME,
@@ -64,6 +65,7 @@ if not TRAVELPAYOUTS_TOKEN:
 # hubs — хабы
 # ala_tas — перелёты Алматы ↔ Ташкент
 # europe_ala — европейские направления из Алматы
+# showcase — подборка из трёх актуальных билетов на каждый режим для демонстрации
 SEARCH_MODE = (os.getenv("SEARCH_MODE") or "main").lower().strip()
 
 # Антидубль включён для всех режимов.
@@ -75,12 +77,19 @@ SENT_DB_PATH = Path(SENT_DB_FILENAME)
 # ====== ПЕРИОД ПОИСКА ======
 
 SEARCH_START_DATE = datetime.now(timezone.utc).date()
-if SEARCH_MODE == "hubs":
-    SEARCH_DAYS_FOR_MODE = HUB_SEARCH_DAYS_AHEAD
-elif SEARCH_MODE == "europe_ala":
-    SEARCH_DAYS_FOR_MODE = EUROPE_ALA_SEARCH_DAYS_AHEAD
-else:
-    SEARCH_DAYS_FOR_MODE = SEARCH_DAYS_AHEAD
+
+
+def get_search_days_for_mode(mode):
+    if mode == "hubs":
+        return HUB_SEARCH_DAYS_AHEAD
+    if mode == "ala_tas":
+        return ALA_TAS_SEARCH_DAYS_AHEAD
+    if mode == "europe_ala":
+        return EUROPE_ALA_SEARCH_DAYS_AHEAD
+    return SEARCH_DAYS_AHEAD
+
+
+SEARCH_DAYS_FOR_MODE = get_search_days_for_mode(SEARCH_MODE)
 SEARCH_END_DATE = SEARCH_START_DATE + timedelta(days=SEARCH_DAYS_FOR_MODE)
 
 
@@ -964,9 +973,243 @@ def build_hub_message(alert_items, exchange_rate_info):
     return "\n\n".join(message_parts)
 
 
+SHOWCASE_MODES = ("main", "hubs", "ala_tas", "europe_ala")
+SHOWCASE_MODE_TITLES = {
+    "main": "Основные направления",
+    "hubs": "Хабы",
+    "ala_tas": "Алматы ↔ Ташкент",
+    "europe_ala": "Европа из Алматы",
+}
+
+
+def collect_showcase_candidates():
+    global SEARCH_MODE
+    global SEARCH_DAYS_FOR_MODE
+    global SEARCH_END_DATE
+    global MONTHS
+
+    original_state = (
+        SEARCH_MODE,
+        SEARCH_DAYS_FOR_MODE,
+        SEARCH_END_DATE,
+        MONTHS,
+    )
+    response_cache = {}
+    candidates_by_mode = {}
+
+    try:
+        for mode in SHOWCASE_MODES:
+            SEARCH_MODE = mode
+            SEARCH_DAYS_FOR_MODE = get_search_days_for_mode(mode)
+            SEARCH_END_DATE = SEARCH_START_DATE + timedelta(
+                days=SEARCH_DAYS_FOR_MODE
+            )
+            MONTHS = generate_search_months(
+                SEARCH_START_DATE, SEARCH_END_DATE
+            )
+            candidates_by_mode[mode] = []
+
+            print(
+                f"Демо: ищу {mode}, период "
+                f"{SEARCH_START_DATE} — {SEARCH_END_DATE}"
+            )
+
+            for route in build_routes():
+                cache_key = (
+                    route["origin"],
+                    route["destination"],
+                    route["month"],
+                    route["direct_only"],
+                )
+                if cache_key not in response_cache:
+                    response_cache[cache_key] = get_flight_prices(
+                        route["origin"],
+                        route["destination"],
+                        route["month"],
+                        route["direct_only"],
+                    )
+
+                for raw_ticket in response_cache[cache_key]:
+                    if not is_ticket_inside_search_window(raw_ticket):
+                        continue
+
+                    if route["direct_only"] and not is_direct_ticket(raw_ticket):
+                        continue
+
+                    try:
+                        price = int(round(float(raw_ticket.get("price"))))
+                    except (TypeError, ValueError):
+                        continue
+
+                    ticket = dict(raw_ticket)
+                    ticket["price"] = price
+                    candidates_by_mode[mode].append(
+                        {
+                            "mode": mode,
+                            "route": route,
+                            "ticket": ticket,
+                        }
+                    )
+    finally:
+        (
+            SEARCH_MODE,
+            SEARCH_DAYS_FOR_MODE,
+            SEARCH_END_DATE,
+            MONTHS,
+        ) = original_state
+
+    return candidates_by_mode
+
+
+def select_showcase_tickets(mode, candidates, count=3):
+    def distance_from_limit(candidate):
+        limit = candidate["route"]["price_limit"]
+        price = candidate["ticket"]["price"]
+        return (abs(price - limit), price > limit, price)
+
+    ranked = sorted(candidates, key=distance_from_limit)
+    allowed_overage = (
+        HUB_NEAR_LIMIT_MARGIN_RUB if mode == "hubs" else 0
+    )
+    eligible = [
+        candidate for candidate in ranked
+        if candidate["ticket"]["price"]
+        <= candidate["route"]["price_limit"] + allowed_overage
+    ]
+
+    selected = []
+    selected_ticket_ids = set()
+    selected_routes = set()
+
+    def add_candidates(pool, prefer_new_routes):
+        for candidate in pool:
+            if len(selected) >= count:
+                return
+
+            route = candidate["route"]
+            ticket = candidate["ticket"]
+            ticket_id = (
+                route["origin"],
+                route["destination"],
+                ticket.get("departure_at"),
+                ticket.get("flight_number"),
+                ticket.get("price"),
+                ticket.get("link"),
+            )
+            route_id = (route["origin"], route["destination"])
+
+            if ticket_id in selected_ticket_ids:
+                continue
+            if prefer_new_routes and route_id in selected_routes:
+                continue
+
+            selected.append(candidate)
+            selected_ticket_ids.add(ticket_id)
+            selected_routes.add(route_id)
+
+    add_candidates(eligible, prefer_new_routes=True)
+    add_candidates(ranked, prefer_new_routes=True)
+    add_candidates(eligible, prefer_new_routes=False)
+    add_candidates(ranked, prefer_new_routes=False)
+
+    return selected
+
+
+def build_showcase_message(selected_by_mode, exchange_rate_info):
+    global SEARCH_MODE
+
+    message_parts = [
+        "🧪 <b>Демонстрация Flight Bot — актуальные билеты</b>",
+        format_exchange_rate_line(exchange_rate_info),
+        "Подборка: по 3 варианта на режим, ближайшие к установленным ценовым порогам.",
+    ]
+    original_mode = SEARCH_MODE
+    total = sum(len(items) for items in selected_by_mode.values())
+    item_number = 0
+
+    try:
+        for mode in SHOWCASE_MODES:
+            SEARCH_MODE = mode
+            message_parts.append(
+                f"<b>{SHOWCASE_MODE_TITLES[mode]} — "
+                f"{len(selected_by_mode[mode])} билета</b>"
+            )
+
+            for candidate in selected_by_mode[mode]:
+                item_number += 1
+                route = candidate["route"]
+                ticket = candidate["ticket"]
+                price = ticket["price"]
+                limit = route["price_limit"]
+                difference = limit - price
+                status = (
+                    "near_limit"
+                    if mode == "hubs"
+                    and 0 < -difference <= HUB_NEAR_LIMIT_MARGIN_RUB
+                    else "within_limit"
+                )
+                item = build_alert_item(
+                    route,
+                    ticket,
+                    status,
+                    exchange_rate_info.get("rate"),
+                )
+
+                if difference >= 0:
+                    boundary_text = (
+                        f"До порога: {format_money_rub_usd(difference, exchange_rate_info.get('rate'))}"
+                    )
+                else:
+                    boundary_text = (
+                        "Выше порога на "
+                        f"{format_money_rub_usd(-difference, exchange_rate_info.get('rate'))}"
+                    )
+
+                message_parts.append(
+                    f"<b>{item_number}/{total}</b> {item['block']}\n"
+                    f"{boundary_text}"
+                )
+    finally:
+        SEARCH_MODE = original_mode
+
+    return "\n\n".join(message_parts)
+
+
+def run_showcase():
+    candidates_by_mode = collect_showcase_candidates()
+    selected_by_mode = {
+        mode: select_showcase_tickets(mode, candidates_by_mode[mode])
+        for mode in SHOWCASE_MODES
+    }
+    incomplete = {
+        mode: len(items)
+        for mode, items in selected_by_mode.items()
+        if len(items) != 3
+    }
+
+    if incomplete:
+        details = ", ".join(
+            f"{SHOWCASE_MODE_TITLES[mode]}: {count}/3"
+            for mode, count in incomplete.items()
+        )
+        raise RuntimeError(
+            "Не удалось набрать 12 билетов для демонстрации; "
+            f"сообщение не отправлено ({details})."
+        )
+
+    exchange_rate_info = fetch_alfa_cash_usd_buy_rate()
+    message = build_showcase_message(selected_by_mode, exchange_rate_info)
+    send_long_telegram_message(message)
+    print("Демонстрационное сообщение отправлено: 12 билетов, 3 на каждый режим.")
+
+
 # ====== ОСНОВНАЯ ЛОГИКА ======
 
 def main():
+    if SEARCH_MODE == "showcase":
+        run_showcase()
+        return
+
     checked_count = 0
     found_count = 0
     duplicate_count = 0
