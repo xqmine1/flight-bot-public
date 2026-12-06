@@ -616,7 +616,26 @@
       "transfers": 0,
       "flight_number": "205",
       "direct_only": true
+    },
+    "hubs|TAS|ICN|2026-12-10T22:00:00+05:00||549|any|https://www.aviasales.ru/search/TAS1012ICN1": {
+      "first_seen": "2026-12-06T01:19:35.195191+00:00",
+      "last_sent": "2026-12-06T01:19:35.195208+00:00",
+      "mode": "hubs",
+      "origin": "TAS",
+      "destination": "ICN",
+      "month": "2026-12",
+      "best_price": 14233,
+      "last_price": 14233,
+      "departure_at": "2026-12-10T22:00:00+05:00",
+      "transfers": 0,
+      "flight_number": "549",
+      "direct_only": false
     }
   },
-  "near_limit_sent_routes": {}
+  "near_limit_sent_routes": {
+    "TAS|ICN": {
+      "last_sent": "2026-12-06T01:19:35.195214+00:00",
+      "best_price": 14233
+    }
+  }
 }
