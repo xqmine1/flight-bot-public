@@ -418,7 +418,7 @@ def format_money(value):
 
 
 MOEX_USD_RUB_API_URL = (
-    "https://iss.moex.com/iss/engines/currency/markets/selt/securities.json"
+    "http://iss.moex.com/iss/engines/currency/markets/selt/securities.json"
 )
 CBR_USD_RUB_URL = "https://www.cbr.ru/scripts/XML_daily.asp"
 EKATERINBURG_TZ = timezone(timedelta(hours=5))
@@ -466,19 +466,27 @@ def fetch_moex_usd_rub_rate():
         for field in ("LAST", "MARKETPRICE", "SETTLEPRICE"):
             rate = parse_positive_rate(record.get(field))
             if rate is not None:
-                return rate, record.get("LASTTRADEDATE") or record.get("TRADINGDATE")
+                return rate, (
+                    record.get("LASTTRADEDATE")
+                    or record.get("TRADINGDATE")
+                    or record.get("SYSTIME")
+                )
 
         bid = parse_positive_rate(record.get("BID"))
         offer = parse_positive_rate(record.get("OFFER"))
         if bid is not None and offer is not None:
             return (
                 (bid + offer) / 2,
-                record.get("TRADINGDATE") or record.get("LASTTRADEDATE"),
+                record.get("TRADINGDATE")
+                or record.get("LASTTRADEDATE")
+                or record.get("SYSTIME"),
             )
 
         previous_rate = parse_positive_rate(record.get("PREVPRICE"))
         if previous_rate is not None:
-            return previous_rate, record.get("PREVTRADEDATE")
+            return previous_rate, (
+                record.get("PREVTRADEDATE") or record.get("SYSTIME")
+            )
 
     raise ValueError("В ответе MOEX нет доступной котировки USD/RUB")
 
