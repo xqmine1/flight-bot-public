@@ -742,6 +742,20 @@
       "transfers": 0,
       "flight_number": "251",
       "direct_only": false
+    },
+    "main|ALA|HKT|2027-02-20T19:00:00+06:00|1|601|any|https://www.aviasales.ru/search/ALA2002HKT1": {
+      "first_seen": "2026-12-08T16:45:32.108344+00:00",
+      "last_sent": "2026-12-08T16:45:32.108359+00:00",
+      "mode": "main",
+      "origin": "ALA",
+      "destination": "HKT",
+      "month": "2027-02",
+      "best_price": 17136,
+      "last_price": 17136,
+      "departure_at": "2027-02-20T19:00:00+06:00",
+      "transfers": 1,
+      "flight_number": "601",
+      "direct_only": false
     }
   },
   "near_limit_sent_routes": {
