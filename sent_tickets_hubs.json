@@ -728,6 +728,20 @@
       "transfers": 1,
       "flight_number": "54",
       "direct_only": false
+    },
+    "hubs|TAS|GYD|2026-12-08T20:15:00+05:00||251|any|https://www.aviasales.ru/search/TAS0812GYD1": {
+      "first_seen": "2026-12-08T05:03:03.556023+00:00",
+      "last_sent": "2026-12-08T05:03:03.556038+00:00",
+      "mode": "hubs",
+      "origin": "TAS",
+      "destination": "GYD",
+      "month": "2026-12",
+      "best_price": 7158,
+      "last_price": 7158,
+      "departure_at": "2026-12-08T20:15:00+05:00",
+      "transfers": 0,
+      "flight_number": "251",
+      "direct_only": false
     }
   },
   "near_limit_sent_routes": {
@@ -738,6 +752,10 @@
     "ALA|EVN": {
       "last_sent": "2026-12-06T17:38:38.190032+00:00",
       "best_price": 9067
+    },
+    "TAS|GYD": {
+      "last_sent": "2026-12-08T05:03:03.556044+00:00",
+      "best_price": 7158
     }
   }
 }
