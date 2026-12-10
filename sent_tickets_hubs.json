@@ -826,6 +826,34 @@
       "transfers": 1,
       "flight_number": "601",
       "direct_only": false
+    },
+    "main|ALA|HKT|2027-02-28T19:00:00+06:00|1|601|any|https://www.aviasales.ru/search/ALA2802HKT1": {
+      "first_seen": "2026-12-10T21:16:34.590809+00:00",
+      "last_sent": "2026-12-10T21:16:34.590825+00:00",
+      "mode": "main",
+      "origin": "ALA",
+      "destination": "HKT",
+      "month": "2027-02",
+      "best_price": 17843,
+      "last_price": 17843,
+      "departure_at": "2027-02-28T19:00:00+06:00",
+      "transfers": 1,
+      "flight_number": "601",
+      "direct_only": false
+    },
+    "main|ALA|MLE|2026-12-13T04:30:00+06:00||8285|any|https://www.aviasales.ru/search/ALA1312MLE1": {
+      "first_seen": "2026-12-10T21:16:34.590831+00:00",
+      "last_sent": "2026-12-10T21:16:34.590833+00:00",
+      "mode": "main",
+      "origin": "ALA",
+      "destination": "MLE",
+      "month": "2026-12",
+      "best_price": 15430,
+      "last_price": 15430,
+      "departure_at": "2026-12-13T04:30:00+06:00",
+      "transfers": 0,
+      "flight_number": "8285",
+      "direct_only": false
     }
   },
   "near_limit_sent_routes": {
