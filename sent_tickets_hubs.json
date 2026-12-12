@@ -896,6 +896,20 @@
       "transfers": 0,
       "flight_number": "549",
       "direct_only": false
+    },
+    "main|ALA|DAD|2027-03-31T08:10:00+06:00|1|32|any|https://www.aviasales.ru/search/ALA3103DAD1": {
+      "first_seen": "2026-12-12T03:51:56.224664+00:00",
+      "last_sent": "2026-12-12T03:51:56.224680+00:00",
+      "mode": "main",
+      "origin": "ALA",
+      "destination": "DAD",
+      "month": "2027-03",
+      "best_price": 17754,
+      "last_price": 17754,
+      "departure_at": "2027-03-31T08:10:00+06:00",
+      "transfers": 1,
+      "flight_number": "32",
+      "direct_only": false
     }
   },
   "near_limit_sent_routes": {
