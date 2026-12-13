@@ -927,17 +927,45 @@
     },
     "main|ALA|HKT|2027-04-04T00:30:00+06:00||5202|any|https://www.aviasales.ru/search/ALA0404HKT1": {
       "first_seen": "2026-12-13T07:58:50.037640+00:00",
-      "last_sent": "2026-12-13T07:58:50.037655+00:00",
+      "last_sent": "2026-12-13T23:29:03.838488+00:00",
       "mode": "main",
       "origin": "ALA",
       "destination": "HKT",
       "month": "2027-04",
-      "best_price": 9065,
-      "last_price": 9065,
+      "best_price": 9056,
+      "last_price": 9056,
       "departure_at": "2027-04-04T00:30:00+06:00",
       "transfers": 0,
       "flight_number": "5202",
       "direct_only": false
+    },
+    "main|ALA|DAD|2027-03-27T01:25:00+06:00|2|220|any|https://www.aviasales.ru/search/ALA2703DAD1": {
+      "first_seen": "2026-12-13T23:29:03.838494+00:00",
+      "last_sent": "2026-12-13T23:29:03.838496+00:00",
+      "mode": "main",
+      "origin": "ALA",
+      "destination": "DAD",
+      "month": "2027-03",
+      "best_price": 15950,
+      "last_price": 15950,
+      "departure_at": "2027-03-27T01:25:00+06:00",
+      "transfers": 2,
+      "flight_number": "220",
+      "direct_only": false
+    },
+    "hubs|ALA|EVN|2027-01-25T11:40:00+06:00||3788|direct|https://www.aviasales.ru/search/ALA2501EVN1": {
+      "first_seen": "2026-12-13T23:29:10.481873+00:00",
+      "last_sent": "2026-12-13T23:29:10.481886+00:00",
+      "mode": "hubs",
+      "origin": "ALA",
+      "destination": "EVN",
+      "month": "2027-01",
+      "best_price": 8973,
+      "last_price": 8973,
+      "departure_at": "2027-01-25T11:40:00+06:00",
+      "transfers": 0,
+      "flight_number": "3788",
+      "direct_only": true
     }
   },
   "near_limit_sent_routes": {
