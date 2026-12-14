@@ -787,13 +787,13 @@
     },
     "main|ALA|HKT|2027-03-28T19:00:00+06:00|1|601|any|https://www.aviasales.ru/search/ALA2803HKT1": {
       "first_seen": "2026-12-09T14:55:00.000016+00:00",
-      "last_sent": "2026-12-09T14:55:00.000032+00:00",
+      "last_sent": "2026-12-14T10:58:07.869241+00:00",
       "mode": "main",
       "origin": "ALA",
       "destination": "HKT",
       "month": "2027-03",
-      "best_price": 17447,
-      "last_price": 17447,
+      "best_price": 17212,
+      "last_price": 17212,
       "departure_at": "2027-03-28T19:00:00+06:00",
       "transfers": 1,
       "flight_number": "601",
@@ -966,6 +966,34 @@
       "transfers": 0,
       "flight_number": "3788",
       "direct_only": true
+    },
+    "main|ALA|HKT|2026-12-15T21:10:00+06:00||5202|any|https://www.aviasales.ru/search/ALA1512HKT1": {
+      "first_seen": "2026-12-14T10:58:07.869210+00:00",
+      "last_sent": "2026-12-14T10:58:07.869229+00:00",
+      "mode": "main",
+      "origin": "ALA",
+      "destination": "HKT",
+      "month": "2026-12",
+      "best_price": 11918,
+      "last_price": 11918,
+      "departure_at": "2026-12-15T21:10:00+06:00",
+      "transfers": 0,
+      "flight_number": "5202",
+      "direct_only": false
+    },
+    "main|ALA|BKK|2027-02-23T00:20:00+06:00||865|any|https://www.aviasales.ru/search/ALA2302BKK1": {
+      "first_seen": "2026-12-14T10:58:07.869247+00:00",
+      "last_sent": "2026-12-14T10:58:07.869249+00:00",
+      "mode": "main",
+      "origin": "ALA",
+      "destination": "BKK",
+      "month": "2027-02",
+      "best_price": 17889,
+      "last_price": 17889,
+      "departure_at": "2027-02-23T00:20:00+06:00",
+      "transfers": 0,
+      "flight_number": "865",
+      "direct_only": false
     }
   },
   "near_limit_sent_routes": {
