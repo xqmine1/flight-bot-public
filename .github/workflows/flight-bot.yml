@@ -17,17 +17,29 @@ on:
           - ala_tas
           - europe_ala
           - showcase
+          - all
+          - check_scheduler
           - test
 
-permissions:
-  contents: write
+permissions: {}
 
 concurrency:
-  group: flight-bot
+  group: ${{ inputs.mode == 'check_scheduler' && 'flight-bot-scheduler-probe' || 'flight-bot' }}
   cancel-in-progress: false
 
 jobs:
+  check-scheduler:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'check_scheduler'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Confirm scheduler dispatch (no Telegram)
+        run: echo 'FLIGHT_BOT_SCHEDULER_OK'
+
   check-flights:
+    if: "inputs.mode != 'check_scheduler'"
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -56,7 +68,7 @@ jobs:
         run: |
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "$SEARCH_MODE" = "test" ]; then
             python test_telegram_delivery.py
-          elif [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+          elif [ "$GITHUB_EVENT_NAME" = "schedule" ] || [ "$SEARCH_MODE" = "all" ]; then
             for mode in main hubs europe_ala; do
               echo "Запускаю режим: $mode"
               SEARCH_MODE="$mode" python main.py
