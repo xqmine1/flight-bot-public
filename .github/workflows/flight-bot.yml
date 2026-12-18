@@ -1,9 +1,6 @@
 name: Flight Bot
 
 on:
-  schedule:
-    - cron: "*/20 * * * *"
-      timezone: "Asia/Yekaterinburg"
   workflow_dispatch:
     inputs:
       mode:
