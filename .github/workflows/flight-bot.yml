@@ -57,6 +57,9 @@ jobs:
 
       - name: Run flight checker
         env:
+          AIRPORT_SUBSCRIPTIONS: ${{ vars.AIRPORT_SUBSCRIPTIONS }}
+          ALERT_KEY: ${{ secrets.ALERT_KEY }}
+          ALERT_URL: ${{ vars.ALERT_URL }}
           SEARCH_MODE: ${{ inputs.mode }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -64,12 +67,15 @@ jobs:
           TRAVELPAYOUTS_TOKEN: ${{ secrets.TRAVELPAYOUTS_TOKEN }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "$SEARCH_MODE" = "test" ]; then
+            if [ "${AIRPORT_SUBSCRIPTIONS:-0}" = "1" ]; then exit 1; fi
             python test_telegram_delivery.py
           elif [ "$GITHUB_EVENT_NAME" = "schedule" ] || [ "$SEARCH_MODE" = "all" ]; then
+            failed=0
             for mode in main hubs europe_ala; do
               echo "Запускаю режим: $mode"
-              SEARCH_MODE="$mode" python main.py
+              SEARCH_MODE="$mode" python main.py || failed=1
             done
+            exit "$failed"
           else
             python main.py
           fi

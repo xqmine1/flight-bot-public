@@ -1,3 +1,4 @@
+import subscriptions as subs
 import os
 import html
 import json
@@ -49,10 +50,10 @@ TELEGRAM_CHAT_IDS = list(
 )
 TRAVELPAYOUTS_TOKEN = os.getenv("TRAVELPAYOUTS_TOKEN")
 
-if not TELEGRAM_TOKEN:
+if not TELEGRAM_TOKEN and not subs.ENABLED:
     raise ValueError("Не найден TELEGRAM_TOKEN в GitHub Secrets")
 
-if not TELEGRAM_CHAT_IDS:
+if not TELEGRAM_CHAT_IDS and not subs.ENABLED:
     raise ValueError("Не найден TELEGRAM_CHAT_ID в GitHub Secrets")
 
 if not TRAVELPAYOUTS_TOKEN:
@@ -284,13 +285,11 @@ def send_long_telegram_message(text: str):
 
 def send_error_message(error: Exception):
     error_type = html.escape(type(error).__name__)
-    error_text = html.escape(str(error))[:1500]
 
     message = (
         "⚠️ <b>Ошибка Flight Bot</b>\n\n"
         f"<b>Режим:</b> {html.escape(SEARCH_MODE)}\n"
         f"<b>Тип:</b> {error_type}\n"
-        f"<b>Описание:</b>\n<code>{error_text}</code>"
     )
 
     send_telegram_message(message)
@@ -329,7 +328,7 @@ def get_flight_prices(origin: str, destination: str, month: str, direct_only: bo
             if response.status_code != 200:
                 print(
                     f"Ошибка API по маршруту {origin} → {destination}, {month}: "
-                    f"{response.text[:300]}"
+                    f"HTTP {response.status_code}"
                 )
                 return []
 
@@ -338,7 +337,7 @@ def get_flight_prices(origin: str, destination: str, month: str, direct_only: bo
             if not data.get("success"):
                 print(
                     f"Travelpayouts вернул ошибку по маршруту "
-                    f"{origin} → {destination}, {month}: {data}"
+                    f"{origin} → {destination}, {month}"
                 )
                 return []
 
@@ -347,7 +346,7 @@ def get_flight_prices(origin: str, destination: str, month: str, direct_only: bo
         except requests.exceptions.RequestException as error:
             print(
                 f"Сетевая ошибка по маршруту {origin} → {destination}, {month}. "
-                f"Попытка {attempt}/3: {error}"
+                f"Попытка {attempt}/3: {type(error).__name__}"
             )
 
             if attempt < 3:
@@ -1267,7 +1266,25 @@ def run_showcase():
 
 # ====== ОСНОВНАЯ ЛОГИКА ======
 
+def render_alerts(alert_items, exchange_rate_info):
+    if SEARCH_MODE == "hubs":
+        return build_hub_message(alert_items, exchange_rate_info)
+    else:
+        blocks = []
+
+        for index, item in enumerate(alert_items, start=1):
+            blocks.append(f"<b>{index})</b> {item['block']}")
+
+        return (
+            f"{get_mode_title()}\n"
+            f"{format_exchange_rate_line(exchange_rate_info)}\n\n"
+            + "\n\n--------------------\n\n".join(blocks)
+        )
+
+
 def main():
+    if SEARCH_MODE == "showcase" and subs.ENABLED:
+        raise RuntimeError("Mixed showcase disabled")
     if SEARCH_MODE == "showcase":
         run_showcase()
         return
@@ -1310,7 +1327,15 @@ def main():
 
         checked_count += 1
 
+        managed = subs.ENABLED
+        if managed and origin not in subs.AIRPORTS:
+            raise ValueError("Unconfigured departure airport")
         tickets = get_flight_prices(origin, destination, month, direct_only)
+        if subs.ENABLED and tickets:
+            valid = [t for t in tickets if subs.origin(t) == origin]
+            if len(valid) != len(tickets):
+                print("Skipped missing or mismatched departure", origin, destination)
+            tickets = valid
 
         if not tickets:
             continue
@@ -1360,7 +1385,7 @@ def main():
             if SEARCH_MODE == "hubs":
                 routes_with_under_limit_tickets.add(make_route_key(route))
 
-            if DEDUP_ENABLED:
+            if DEDUP_ENABLED and not managed:
                 ticket_key = make_ticket_stable_key(route, cheapest)
 
                 if should_skip_ticket(sent_db, ticket_key, cheapest):
@@ -1408,6 +1433,11 @@ def main():
 
         for route_key, candidate in near_limit_candidates.items():
             if route_key in routes_with_under_limit_tickets:
+                continue
+
+            if subs.ENABLED:
+                alert_items.append(build_alert_item(candidate["route"], candidate["ticket"], "near_limit"))
+                found_count += 1
                 continue
 
             if route_key in near_limit_sent_routes:
@@ -1464,23 +1494,23 @@ def main():
         ]
         alert_items.sort(key=lambda item: item["price"])
 
-        if SEARCH_MODE == "hubs":
-            message = build_hub_message(alert_items, exchange_rate_info)
-        else:
-            blocks = []
+        legacy = []
+        failures = 0
+        for item in alert_items:
+            if subs.ENABLED:
+                try:
+                    subs.publish(item, render_alerts([item], exchange_rate_info))
+                except Exception as error:
+                    print("Private delivery failed:", type(error).__name__)
+                    failures += 1
+            else:
+                legacy.append(item)
+        if legacy:
+            if not TELEGRAM_CHAT_IDS or not TELEGRAM_TOKEN:
+                raise RuntimeError("Legacy recipients missing")
+            send_long_telegram_message(render_alerts(legacy, exchange_rate_info))
 
-            for index, item in enumerate(alert_items, start=1):
-                blocks.append(f"<b>{index})</b> {item['block']}")
-
-            message = (
-                f"{get_mode_title()}\n"
-                f"{format_exchange_rate_line(exchange_rate_info)}\n\n"
-                + "\n\n--------------------\n\n".join(blocks)
-            )
-
-        send_long_telegram_message(message)
-
-        if DEDUP_ENABLED:
+        if DEDUP_ENABLED and legacy:
             mark_tickets_as_sent(sent_db, pending_sent_records)
 
             near_limit_sent_routes = sent_db.setdefault(
@@ -1494,11 +1524,13 @@ def main():
 
             save_sent_db(sent_db)
 
-        print(f"Отправлено новых находок: {found_count}")
+        if failures:
+            raise RuntimeError(f"Private delivery failures: {failures}")
+        print(f"Обработано находок: {found_count}")
         print(f"Дублей пропущено: {duplicate_count}")
 
     else:
-        if DEDUP_ENABLED:
+        if DEDUP_ENABLED and not subs.ENABLED:
             save_sent_db(sent_db)
 
         print(
@@ -1516,8 +1548,12 @@ if __name__ == "__main__":
         main()
         print("Проверка завершена.")
     except Exception as error:
-        print(f"Ошибка во время проверки: {error}")
+        if subs.ENABLED:
+            print("Private search or delivery failed:", type(error).__name__)
+            raise SystemExit(1) from None
+        print(f"Ошибка во время проверки: {type(error).__name__}")
         try:
             send_error_message(error)
         except Exception:
             pass
+        raise SystemExit(1) from None
