@@ -22,11 +22,12 @@ const env = {DB,ALERT_KEY:'a'.repeat(32), WEBHOOK_KEY:'b'.repeat(32),
 let clock = Date.now()
 Date.now = ()=>clock
 const sent = []
-let fail, menu, hold
+let fail, menu, hold, keys
 const started = Promise.withResolvers()
 globalThis.fetch = async (url,opts)=>{
   const body = JSON.parse(opts.body)
-  if (body.reply_markup) menu = body.reply_markup.inline_keyboard.flat().map(x=>x.callback_data)
+  if (body.reply_markup?.keyboard) keys = body.reply_markup.keyboard.map(row=>row[0].text)
+  if (body.reply_markup?.inline_keyboard) menu = body.reply_markup.inline_keyboard.flat().map(x=>x.callback_data)
   if (body.parse_mode) {
     sent.push(body.chat_id)
     if (hold) { started.resolve(); await hold.promise }
@@ -56,8 +57,34 @@ await click(a,'sub:ALA:0','group')
 await click(a,'sub:ALA:0','private',b)
 await click(a,'sub:TAS:7')
 assert.equal(db.prepare('SELECT count(*) n FROM prefs').get().n,0)
-await post('telegram',{message:{chat:{id:+a,type:'private'},from:{id:+a},text:'/start'}})
-assert.deepEqual(menu,['sub:TAS:0','sub:ALA:0'])
+const say = (id,text,type='private',sender=id)=>post('telegram',{message:{
+  chat:{id:+id,type},from:{id:+sender},text}})
+const active = ()=>db.prepare('SELECT code FROM prefs WHERE rev%2=1 ORDER BY code').all().map(x=>x.code)
+const [tasOn,alaOn,tasOff,alaOff] = ['🔔 Подписаться: Ташкент','🔔 Подписаться: Алматы',
+  '🔕 Отписаться: Ташкент','🔕 Отписаться: Алматы']
+await say('33333333',tasOn)
+await say(a,tasOn,'group')
+await say(a,tasOn,'private',b)
+await say(a,'Ташкент')
+assert.equal(keys,undefined)
+await say(a,'/start')
+assert.deepEqual(keys,[tasOn,alaOn])
+await say(a,tasOff)
+assert.deepEqual(active(),[])
+await say(a,tasOn)
+await say(a,tasOn)
+assert.deepEqual(active(),['TAS'])
+assert.deepEqual(keys,[tasOff,alaOn])
+await Promise.all([say(a,alaOn),say(a,alaOn)])
+assert.deepEqual(active(),['ALA','TAS'])
+await say(a,tasOff)
+await say(a,tasOff)
+assert.deepEqual(active(),['ALA'])
+assert.deepEqual(keys,[tasOn,alaOff])
+await say(a,tasOn)
+assert.deepEqual(active(),['ALA','TAS'])
+db.exec('DELETE FROM prefs')
+console.log('Permanent keyboard checks passed')
 await click(a,'sub:TAS:0')
 await click(b,'sub:ALA:0')
 await click(b,'sub:ALA:0')
