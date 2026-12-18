@@ -10,7 +10,7 @@ async function identity(id) {
 
 async function telegram(env, method, body) {
   const response = await fetch('https://api.telegram.org/bot'+env.TELEGRAM_TOKEN+'/'+method, {
-    method:'POST', redirect:'error', signal:AbortSignal.timeout(8000),
+    method:'POST', redirect:'manual', signal:AbortSignal.timeout(8000),
     headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)
   })
   const data = await response.json()
