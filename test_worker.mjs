@@ -22,12 +22,16 @@ const env = {DB,ALERT_KEY:'a'.repeat(32), WEBHOOK_KEY:'b'.repeat(32),
 let clock = Date.now()
 Date.now = ()=>clock
 const sent = []
-let fail, menu, hold, keys
+let fail, menu, hold, noDelete
+const calls = []
 const started = Promise.withResolvers()
 globalThis.fetch = async (url,opts)=>{
   const body = JSON.parse(opts.body)
-  if (body.reply_markup?.keyboard) keys = body.reply_markup.keyboard.map(row=>row[0].text)
-  if (body.reply_markup?.inline_keyboard) menu = body.reply_markup.inline_keyboard.flat().map(x=>x.callback_data)
+  const method = url.split('/').at(-1)
+  calls.push({method,body})
+  if (method==='deleteMessage' && noDelete) return Response.json({ok:false},{status:400})
+  if (body.reply_markup?.inline_keyboard) menu = body.reply_markup.inline_keyboard.flat()
+    .map(x=>x.callback_data).filter(x=>x!=='sub:hide')
   if (body.parse_mode) {
     sent.push(body.chat_id)
     if (hold) { started.resolve(); await hold.promise }
@@ -59,32 +63,31 @@ await click(a,'sub:TAS:7')
 assert.equal(db.prepare('SELECT count(*) n FROM prefs').get().n,0)
 const say = (id,text,type='private',sender=id)=>post('telegram',{message:{
   chat:{id:+id,type},from:{id:+sender},text}})
-const active = ()=>db.prepare('SELECT code FROM prefs WHERE rev%2=1 ORDER BY code').all().map(x=>x.code)
-const [tasOn,alaOn,tasOff,alaOff] = ['🔔 Подписаться: Ташкент','🔔 Подписаться: Алматы',
-  '🔕 Отписаться: Ташкент','🔕 Отписаться: Алматы']
-await say('33333333',tasOn)
-await say(a,tasOn,'group')
-await say(a,tasOn,'private',b)
+const oldButton = '🔕 Отписаться: Ташкент'
+calls.length = 0
+await say('33333333','/subscriptions')
+await say(a,'/subscriptions','group')
+await say(a,'/subscriptions','private',b)
 await say(a,'Ташкент')
-assert.equal(keys,undefined)
+await post('telegram',{message:{chat:{id:+a,type:'private'},from:{id:+a}}})
+await click(b,'sub:hide','private',a)
+assert.deepEqual(calls,[])
+await say(a,oldButton)
+assert.deepEqual(calls.map(x=>x.body.reply_markup.remove_keyboard),[true,undefined])
+assert.equal(db.prepare('SELECT count(*) n FROM prefs').get().n,0)
 await say(a,'/start')
-assert.deepEqual(keys,[tasOn,alaOn])
-await say(a,tasOff)
-assert.deepEqual(active(),[])
-await say(a,tasOn)
-await say(a,tasOn)
-assert.deepEqual(active(),['TAS'])
-assert.deepEqual(keys,[tasOff,alaOn])
-await Promise.all([say(a,alaOn),say(a,alaOn)])
-assert.deepEqual(active(),['ALA','TAS'])
-await say(a,tasOff)
-await say(a,tasOff)
-assert.deepEqual(active(),['ALA'])
-assert.deepEqual(keys,[tasOn,alaOff])
-await say(a,tasOn)
-assert.deepEqual(active(),['ALA','TAS'])
-db.exec('DELETE FROM prefs')
-console.log('Permanent keyboard checks passed')
+assert.deepEqual(menu,['sub:TAS:0','sub:ALA:0'])
+assert.deepEqual(calls.at(-1).body.reply_markup.inline_keyboard.map(row=>row.length),[2,1])
+calls.length = 0
+await click(a,'sub:hide')
+assert.deepEqual(calls.map(x=>x.method),['answerCallbackQuery','deleteMessage'])
+noDelete = true
+await click(a,'sub:hide')
+noDelete = false
+assert.equal(calls.at(-1).method,'editMessageText')
+assert.equal(calls.at(-1).body.reply_markup,undefined)
+assert.equal(db.prepare('SELECT count(*) n FROM prefs').get().n,0)
+console.log('Callable menu and hide checks passed')
 await click(a,'sub:TAS:0')
 await click(b,'sub:ALA:0')
 await click(b,'sub:ALA:0')

@@ -22,24 +22,8 @@ async function telegram(env, method, body) {
   throw Error('Unconfirmed delivery')
 }
 
-// Permanent keyboard: each label states the wanted result, so a repeated press is harmless.
-const label = (on, name) => (on ? '🔕 Отписаться: ' : '🔔 Подписаться: ')+name
-const presses = new Map([...airports].flatMap(([code,name]) =>
-  [false,true].map(on => [label(on,name), {code,want:!on}])))
-
-async function keyboardMenu(env, id, who, text) {
-  const press = presses.get(text)
-  if (press?.want) await query(env, `INSERT INTO prefs(who,code,rev) VALUES(?,?,1)
-    ON CONFLICT(who,code) DO UPDATE SET rev=rev+1 WHERE rev%2=0`,who,press.code).run()
-  else if (press) await query(env,
-    'UPDATE prefs SET rev=rev+1 WHERE who=? AND code=? AND rev%2=1',who,press.code).run()
-  const {results} = await query(env,'SELECT code FROM prefs WHERE who=? AND rev%2=1',who).all()
-  const list = [...airports].map(([code,name]) => ({name, on:results.some(row=>row.code===code)}))
-  const body = {chat_id:id,
-    text:'Подписки на вылет:\n'+list.map(x=>(x.on?'✅ ':'⬜ ')+x.name).join('\n'),
-    reply_markup:{keyboard:list.map(x=>[{text:label(x.on,x.name)}]),resize_keyboard:true,is_persistent:true}}
-  if (await telegram(env,'sendMessage',body)) throw Error('Menu failed')
-}
+// Labels of the former permanent keyboard. Pressing one removes it and opens the menu.
+const oldLabel = /^(🔔 Подписаться|🔕 Отписаться): /u
 
 async function update(env, ids, data) {
   const cb = data.callback_query
@@ -48,6 +32,15 @@ async function update(env, ids, data) {
   if (msg?.chat?.type !== 'private' || !ids.includes(id) ||
       String((cb || msg).from?.id) !== id) return
   const who = await identity(id)
+  if (cb?.data==='sub:hide') {
+    if (!cb.id || !msg.message_id) return
+    await telegram(env,'answerCallbackQuery',{callback_query_id:cb.id}).catch(()=>{})
+    const target = {chat_id:id,message_id:msg.message_id}
+    // Telegram refuses to delete messages older than 48 hours, so collapse those instead.
+    if (await telegram(env,'deleteMessage',target))
+      await telegram(env,'editMessageText',{...target,text:'Меню скрыто. Открыть: /subscriptions'})
+    return
+  }
   if (cb) {
     const match = /^sub:([A-Z]{3}):(0|[1-9]\d{0,12})$/.exec(cb.data)
     if (!match || !airports.has(match[1]) || !cb.id || !msg.message_id) return
@@ -59,23 +52,28 @@ async function update(env, ids, data) {
       who,code,+rev,who,code,+rev).run()
     await telegram(env,'answerCallbackQuery',{callback_query_id:cb.id}).catch(()=>{})
   } else {
-    if (['/start','/subscriptions'].includes(msg.text) || presses.has(msg.text))
-      await keyboardMenu(env,id,who,msg.text)
-    return
+    const old = oldLabel.test(msg.text ?? '')
+    if (!old && !['/start','/subscriptions'].includes(msg.text)) return
+    if (old && await telegram(env,'sendMessage',{chat_id:id,reply_markup:{remove_keyboard:true},
+      text:'Кнопки теперь открываются из «Меню» → /subscriptions'})) throw Error('Menu failed')
   }
-  // Inline buttons from earlier messages keep working.
   async function readKeyboard() {
     const {results} = await query(env,'SELECT code,rev FROM prefs WHERE who=?',who).all()
-    return [...airports].map(([code,name]) => {
+    const buttons = [...airports].map(([code,name]) => {
       const rev = results.find(row=>row.code===code)?.rev ?? 0
-      return [{text:(rev%2?'✅ ':'⬜ ')+code+' · '+name, callback_data:'sub:'+code+':'+rev}]
+      return {text:(rev%2?'✅ ':'⬜ ')+name, callback_data:'sub:'+code+':'+rev}
     })
+    const rows = []
+    for (let i=0; i<buttons.length; i+=2) rows.push(buttons.slice(i,i+2))
+    return [...rows, [{text:'✖️ Скрыть', callback_data:'sub:hide'}]]
   }
   let keyboard = await readKeyboard()
   for (let attempt=0; attempt<2; attempt++) {
-    const body = {chat_id:id, text:'Выберите аэропорты вылета', message_id:msg.message_id,
+    const body = {chat_id:id, text:'Города вылета. Нажмите, чтобы подписаться или отписаться.',
       reply_markup:{inline_keyboard:keyboard}}
-    if (await telegram(env,'editMessageText',body)) throw Error('Menu failed')
+    if (cb) body.message_id = msg.message_id
+    if (await telegram(env,cb?'editMessageText':'sendMessage',body)) throw Error('Menu failed')
+    if (!cb) return
     const latest = await readKeyboard()
     if (JSON.stringify(keyboard)===JSON.stringify(latest)) return
     keyboard = latest
